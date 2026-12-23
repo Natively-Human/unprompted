@@ -454,7 +454,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate {
             nil,
             ("Bullet List", "l", [.command, .shift], kind(.bullet)),
             ("Numbered List", "o", [.command, .shift], kind(.numbered)),
-            ("Task", "t", [.command, .shift], kind(.task)),
+            ("Task: Open, Done, Off", "t", [.command, .shift], { Markdown.cycleTask($0, $1) }),
             ("Check or Uncheck Task", "\r", .command, { Markdown.toggleTaskDone($0, $1) }),
             ("Quote", "'", .command, kind(.quote)),
             nil,

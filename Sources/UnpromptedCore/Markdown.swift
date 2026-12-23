@@ -154,6 +154,20 @@ public enum Markdown {
         }
     }
 
+    /// Steps the selected lines through open task, done task, no marker. Mixed lines all become open tasks first.
+    public static func cycleTask(_ text: String, _ sel: NSRange) -> Edit {
+        mapLines(text, sel) { lines in
+            let many = lines.count > 1
+            func skip(_ l: Line) -> Bool { many && l.body.isEmpty && l.marker.isEmpty }
+            let live = lines.filter { !skip($0) }
+            func all(_ box: String) -> Bool {
+                !live.isEmpty && live.allSatisfy { $0.kind == .task && $0.marker.lowercased().contains(box) }
+            }
+            let next = all("[ ]") ? "- [x] " : all("[x]") ? "" : "- [ ] "
+            return lines.map { skip($0) ? $0.indent : $0.indent + next + $0.body }
+        }
+    }
+
     public static func toggleTaskDone(_ text: String, _ sel: NSRange) -> Edit {
         mapLines(text, sel) { lines in
             lines.map { l in

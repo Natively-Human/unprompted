@@ -61,6 +61,23 @@ func r(_ l: Int, _ n: Int) -> NSRange { NSRange(location: l, length: n) }
     #expect(apply("a", Markdown.toggleTaskDone("a", r(1, 0))) == "- [ ] a")
 }
 
+@Test func taskKeyCyclesOpenDoneOff() {
+    func press(_ t: String, _ s: NSRange) -> (String, NSRange) { let e = Markdown.cycleTask(t, s); return (apply(t, e), e.select) }
+    // A blank line goes to an open task, a done task and back to blank, with the caret after the marker.
+    #expect(press("", r(0, 0)) == ("- [ ] ", r(6, 0)))
+    #expect(press("- [ ] ", r(6, 0)) == ("- [x] ", r(6, 0)))
+    #expect(press("- [x] ", r(6, 0)) == ("", r(0, 0)))
+    // Words and indent survive the whole cycle, and other lines are untouched.
+    #expect(press("a\n\tb\nc", r(4, 0)) == ("a\n\t- [ ] b\nc", r(10, 0)))
+    #expect(press("a\n\t- [ ] b\nc", r(10, 0)) == ("a\n\t- [x] b\nc", r(10, 0)))
+    #expect(press("a\n\t- [X] b\nc", r(10, 0)) == ("a\n\tb\nc", r(4, 0)))
+    #expect(press("1. a", r(4, 0)).0 == "- [ ] a")
+    // Several lines move together; a mix becomes open first, and blank lines between them stay blank.
+    #expect(press("- [x] a\n\n- [ ] b", r(0, 16)).0 == "- [ ] a\n\n- [ ] b")
+    #expect(press("- [ ] a\n\n- [ ] b", r(0, 16)).0 == "- [x] a\n\n- [x] b")
+    #expect(press("- [x] a\n\n- [x] b", r(0, 16)).0 == "a\n\nb")
+}
+
 @Test func returnContinuesAndEndsLists() {
     #expect(apply("- a", Markdown.continueList("- a", 3)!) == "- a\n- ")
     #expect(apply("9. a", Markdown.continueList("9. a", 4)!) == "9. a\n10. ")
