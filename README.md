@@ -49,8 +49,8 @@ The file name is the biggest difference. Omawrite never picks a name for you, wh
 
 Unprompted also adds a few things of its own:
 
-- **⌃⌥⇧W** from anywhere goes to full screen and hides every other app.
-- The hotkey asks one question: **1** resumes the last note, **2** lists recent notes to pick with the arrow keys and Return, **N** starts a new one and **J** opens today's journal.
+- **⌃⌥⇧W** from anywhere goes to full screen on the last note and hides every other app.
+- **⌃1** goes to the last note, **⌃2** lists recent notes to pick with the arrow keys and Return, **⌃N** starts a new note and **⌃J** opens today's journal.
 - The journal is one note per day, named `2026-12-23 Journal.md`, and **⌘J** opens it too.
 - Typewriter scrolling keeps the line being written in the vertical middle of the window.
 - In lists, wrapped lines hang under their text, Tab indents one full step and numbers renumber themselves.

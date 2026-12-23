@@ -74,7 +74,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate {
         window.collectionBehavior = [.fullScreenPrimary]
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
-        let content = NSView(frame: NSRect(x: 0, y: 0, width: 980, height: 760))   // holds the editor, and the hotkey's chooser on top of it
+        let content = NSView(frame: NSRect(x: 0, y: 0, width: 980, height: 760))   // holds the editor, and the recent notes list on top of it
         scroll.frame = content.bounds
         scroll.autoresizingMask = [.width, .height]
         content.addSubview(scroll)
@@ -143,11 +143,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate {
         lastWrite = modified(url)
     }
 
-    /// The global hotkey: a fresh note, fullscreen, and every other app hidden.
+    /// The global hotkey: the last note, fullscreen, and every other app hidden.
     func summon() {
         if NSApp.modalWindow != nil { NSApp.activate(ignoringOtherApps: true); return }   // a panel or alert is up: just come forward
         save()
-        presentChooser()
+        resumeLast(nil)
         NSApp.unhide(nil)
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
@@ -155,17 +155,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate {
         if !window.styleMask.contains(.fullScreen) { window.toggleFullScreen(nil) }
     }
 
-    // MARK: Resume or new
+    // MARK: Last note and recent notes
 
-    var chooser: Chooser?
-
-    /// The note "resume" goes back to: the one in the window if it has text, else the most recently changed one in the folder.
-    func lastNote() -> (title: String, url: URL?)? {
-        if !editor.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return (NoteNaming.title(from: editor.string), nil)
-        }
-        guard let url = notes.max(by: { (modified($0) ?? .distantPast) < (modified($1) ?? .distantPast) }) else { return nil }
-        return (NoteNaming.title(from: (try? String(contentsOf: url, encoding: .utf8)) ?? ""), url)
+    /// ⌃1 and the hotkey: stays on the note in the window if it has text, else opens the most recently changed one in the folder.
+    @objc func resumeLast(_ sender: Any?) {
+        dismissRecent()
+        guard editor.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let url = recentNotes(1).first?.url else { return }
+        load(url)
     }
 
     var recent: RecentList?
@@ -184,40 +180,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate {
         }
     }
 
-    /// Shows the recent notes over the note; Return opens one and Escape goes back to the chooser.
-    func presentRecent() {
+    /// ⌃2: shows the recent notes over the note; Return opens one and Escape goes back to the note.
+    @objc func showRecent(_ sender: Any?) {
+        save()
         let list = recentNotes()
-        dismissChooser()
+        dismissRecent()
         guard let content = window.contentView, !list.isEmpty else { return }
         let r = RecentList(notes: list, highlighter: highlighter)
         r.frame = content.bounds
         r.onOpen = { [weak self] url in self?.load(url) }   // showing the note also removes the list
-        r.onBack = { [weak self] in self?.presentChooser() }
+        r.onBack = { [weak self] in self?.dismissRecent() }
         content.addSubview(r)
         recent = r
         window.makeFirstResponder(r)
-    }
-
-    /// Shows "1 resume, 2 recent, N new, J journal" over the note.
-    func presentChooser() {
-        dismissChooser()
-        guard let content = window.contentView else { return }
-        let last = lastNote()
-        let c = Chooser(lastTitle: last?.title, hasNotes: !notes.isEmpty, journalDate: String(NoteNaming.journalTitle(Date()).dropFirst(9)), highlighter: highlighter)
-        c.frame = content.bounds
-        c.onPick = { [weak self] pick in
-            guard let self else { return }
-            self.dismissChooser()
-            switch pick {
-            case .recent: self.presentRecent()
-            case .new: self.newNote(nil)
-            case .journal: self.openJournal(nil)
-            case .resume: if let url = last?.url { self.load(url) }
-            }
-        }
-        content.addSubview(c)
-        chooser = c
-        window.makeFirstResponder(c)
     }
 
     /// Today's journal: one note per day, named by its date ("2026-12-23 Journal.md"), opened with the cursor at the end.
@@ -239,9 +214,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate {
         window.makeKeyAndOrderFront(nil)
     }
 
-    func dismissChooser() {
-        guard let c: NSView = chooser ?? recent else { return }
-        chooser = nil
+    func dismissRecent() {
+        guard let c = recent else { return }
         recent = nil
         c.removeFromSuperview()
         window.makeFirstResponder(editor)
@@ -340,7 +314,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate {
     }
 
     func show(_ text: String) {
-        dismissChooser()   // any way of opening a note also answers the chooser
+        dismissRecent()   // any way of opening a note also closes the recent list
         editor.string = text
         editor.typingAttributes = highlighter.base
         editor.undoManager?.removeAllActions()
@@ -423,7 +397,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate {
     func refreshHints() {
         var h: [(keys: String, what: String)] = []
         if (hotKeyOK && !customHotKey) || testRun { h.append(("⌃⌥⇧W", "Open Unprompted from anywhere")) }
-        h += [("⌘N", "New note"), ("⌘J", "Today\u{2019}s journal"), ("⌘B  ⌘I", "Bold and italic"), ("⌘1 to ⌘6", "Headings"),
+        h += [("⌃N  ⌃J", "New note and today\u{2019}s journal"), ("⌃1  ⌃2", "Last note and recent notes"), ("⌘B  ⌘I", "Bold and italic"), ("⌘1 to ⌘6", "Headings"),
               ("⌘⇧L  ⌘⇧T", "Bullet list and task"), ("⌘K", "Link"), ("⌘/", "Every shortcut"),
               ("⌘,", "Change the folder notes are saved in"), ("", (notesDir.path as NSString).abbreviatingWithTildeInPath)]
         editor.hints = h
@@ -535,6 +509,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate {
         add(file, "New Note", #selector(newNote(_:)), "n", target: self)
         add(file, "Today\u{2019}s Journal", #selector(openJournal(_:)), "j", target: self)
         add(file, "Open…", #selector(openNote(_:)), "o", target: self)
+        add(file, "Last Note", #selector(resumeLast(_:)), "1", .control, target: self)
+        add(file, "Recent Notes", #selector(showRecent(_:)), "2", .control, target: self)
+        // ⌃N and ⌃J do what ⌘N and ⌘J do, so all four note keys sit under Control. Hidden in the menu, where the rows above show ⌘; listed in the shortcuts sheet.
+        for (title, action, key) in [("New Note", #selector(newNote(_:)), "n"), ("Today\u{2019}s Journal", #selector(openJournal(_:)), "j")] {
+            let i = add(file, title, action, key, .control, target: self)
+            i.isHidden = true; i.allowsKeyEquivalentWhenHidden = true
+        }
         file.addItem(.separator())
         add(file, "Older Note", #selector(olderNote(_:)), "[", target: self)
         add(file, "Newer Note", #selector(newerNote(_:)), "]", target: self)
@@ -588,12 +569,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate {
             return (m.contains(.control) ? "⌃" : "") + (m.contains(.option) ? "⌥" : "") + (m.contains(.shift) ? "⇧" : "")
                 + (m.contains(.command) ? "⌘" : "") + (names[i.keyEquivalent] ?? i.keyEquivalent.uppercased())
         }
-        var columns: [[(String, String)]] = [[("Anywhere on the Mac", ""), (customHotKey ? "Custom" : "⌃⌥⇧W", hotKeyOK ? "Full screen, others hidden; 1 resume, 2 recent, N new, J journal" : "Hotkey is taken by another app"), ("", "")], []]
+        var columns: [[(String, String)]] = [[("Anywhere on the Mac", ""), (customHotKey ? "Custom" : "⌃⌥⇧W", hotKeyOK ? "Full screen, others hidden, on the last note" : "Hotkey is taken by another app"), ("", "")], []]
         for top in NSApp.mainMenu?.items ?? [] {
             guard let sub = top.submenu else { continue }
-            // Only Unprompted's own ⌘ shortcuts: macOS adds its own rows (Dictation, Emoji, Close All) to these menus.
+            // Only Unprompted's own ⌘ and ⌃ shortcuts: macOS adds its own rows (Dictation, Emoji, Close All) to these menus.
             let rows = sub.items.filter {
-                $0.keyEquivalentModifierMask.contains(.command) && !$0.isAlternate
+                !$0.keyEquivalentModifierMask.intersection([.command, .control]).isEmpty && !$0.isAlternate
                     && !$0.keyEquivalent.trimmingCharacters(in: .whitespaces).isEmpty && !$0.title.hasPrefix("Emoji")
             }.map { (keys($0), $0.title.replacingOccurrences(of: "…", with: "")) }
             columns[sub.title == "Format" ? 1 : 0] += [(sub.title, "")] + rows + [("", "")]
@@ -657,8 +638,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate {
             window.makeFirstResponder(editor)   // so the caret is in the picture
             window.contentView!.layoutSubtreeIfNeeded()
             editor.centerCaret(animated: false)
-            if CommandLine.arguments.contains("--chooser") { presentChooser() }
-            if CommandLine.arguments.contains("--recent") { presentRecent() }
+            if CommandLine.arguments.contains("--recent") { showRecent(nil) }
             view = window.contentView!
         }
         view.layoutSubtreeIfNeeded()
@@ -812,7 +792,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate {
             return recorder.hit
         }
         var keysOK = 0, keysBad: [String] = []
-        for item in all where item.keyEquivalentModifierMask.contains(.command) && !item.isAlternate
+        for item in all where !item.keyEquivalentModifierMask.intersection([.command, .control]).isEmpty && !item.isAlternate
             && !item.keyEquivalent.trimmingCharacters(in: .whitespaces).isEmpty && !item.title.hasPrefix("Emoji") {
             let hit = press(item.keyEquivalent, item.keyEquivalentModifierMask)
             if hit === item { keysOK += 1 } else { keysBad.append("\(item.title) -> \(hit?.title ?? "nothing")") }
@@ -831,33 +811,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate {
         editor.setSelectedRange(NSRange(location: 0, length: 0)); let topOff = offCenter()
         check("the current line stays centered (off by \(emptyOff), \(topOff), \(midOff), \(endOff) pt)", [emptyOff, topOff, midOff, endOff].allSatisfy { $0 <= 1.5 })
         menu("New Note")
-        // The hotkey's chooser: 1 resumes, 2 lists recent notes, N starts new.
+        // ⌃1 and the hotkey go to the last note; ⌃2 lists recent notes.
         func key(_ c: String) {
-            (recent ?? chooser as NSView?)?.keyDown(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+            recent?.keyDown(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
                 context: nil, characters: c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: 0)!)
         }
         menu("New Note"); type("Open thought"); save()
-        presentChooser()
-        check("the chooser covers a note in progress", chooser != nil && chooser!.frame == window.contentView!.bounds)
-        key("x"); check("other keys wait for a choice", chooser != nil)
-        key("1"); check("1 resumes the note in the window", chooser == nil && editor.string == "Open thought" && window.firstResponder === editor)
-        presentChooser(); key("n")
-        check("N starts a new note", chooser == nil && editor.string.isEmpty && currentURL == nil)
+        let open = currentURL
+        menu("Last Note")
+        check("Last Note stays on a note in progress", editor.string == "Open thought" && currentURL == open && window.firstResponder === editor)
         let newest = notesDir.appendingPathComponent("2026-12-24 0800 Newest.md")
         try? "Newest thought".write(to: newest, atomically: true, encoding: .utf8)
         try? fm.setAttributes([.modificationDate: Date().addingTimeInterval(600)], ofItemAtPath: newest.path)   // later than the +90 s file above
-        presentChooser(); key("\r")
-        check("from a blank window, resume opens the most recently changed note", editor.string == "Newest thought" && currentURL == newest)
-        // Recent notes: 2 lists them newest first; arrows move, Return opens, Escape goes back.
+        menu("New Note"); menu("Last Note")
+        check("from a blank window, Last Note opens the most recently changed note", editor.string == "Newest thought" && currentURL?.lastPathComponent == newest.lastPathComponent)
+        // Recent notes: newest first; arrows move, Return opens, Escape goes back.
         let up = "\u{F700}", down = "\u{F701}"
-        menu("New Note"); presentChooser(); key("2")
-        check("2 lists recent notes, newest first", chooser == nil && recent?.notes.first?.url.lastPathComponent == newest.lastPathComponent && recent?.selected == 0)
+        menu("New Note"); menu("Recent Notes")
+        check("Recent Notes lists them newest first, over the whole note", recent?.frame == window.contentView!.bounds && recent?.notes.first?.url.lastPathComponent == newest.lastPathComponent && recent?.selected == 0)
         check("the list shows the title without its timestamp", recent?.notes.first?.title == "Newest")
         key(down); check("Down moves to the next note", recent?.selected == 1)
         key(up); key(up); check("Up stops at the top", recent?.selected == 0)
         key("x"); check("other keys leave the list open", recent != nil)
-        key("\u{1B}"); check("Escape goes back to the chooser", recent == nil && chooser != nil)
-        key("2"); key(down)
+        key("\u{1B}"); check("Escape goes back to the note", recent == nil && window.firstResponder === editor)
+        menu("Recent Notes"); key(down)
         let second = recent?.notes[1].url
         key("\r")
         check("Return opens the chosen note", recent == nil && second != nil && currentURL == second && window.firstResponder === editor)
@@ -869,29 +846,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate {
             return (CFAbsoluteTimeGetCurrent() - t) * 1000
         }
         menu("New Note")
-        let tChooser = ms { presentChooser() }, tList = ms { key("2") }, tMove = ms { key(down) }, tOpen = ms { key("\r") }
-        check(String(format: "each action is under 100 ms with 300 notes (chooser %.1f, list %.1f, arrow %.1f, open %.1f ms)", tChooser, tList, tMove, tOpen),
-              [tChooser, tList, tMove, tOpen].allSatisfy { $0 < 100 } && currentURL != nil)
+        let tLast = ms { menu("Last Note") }
+        menu("New Note")
+        let tList = ms { menu("Recent Notes") }, tMove = ms { key(down) }, tOpen = ms { key("\r") }
+        check(String(format: "each action is under 100 ms with 300 notes (last note %.1f, list %.1f, arrow %.1f, open %.1f ms)", tLast, tList, tMove, tOpen),
+              [tLast, tList, tMove, tOpen].allSatisfy { $0 < 100 } && currentURL != nil)
         menu("New Note")
         for u in bulk { try? fm.removeItem(at: u) }
-        presentChooser(); menu("New Note")
-        check("New Note from the menu also answers the chooser", chooser == nil && editor.string.isEmpty)
+        menu("Recent Notes"); menu("New Note")
+        check("New Note also closes the recent list", recent == nil && editor.string.isEmpty && window.firstResponder === editor)
         // Journal: one note per day, named by its date, with the date in its first line.
         let journal = notesDir.appendingPathComponent(NoteNaming.journalFileName(Date()))
-        presentChooser(); key("j")
-        check("J starts today's journal with the date as its title", currentURL == journal
+        menu("Today\u{2019}s Journal")
+        check("Journal starts today's journal with the date as its title", currentURL == journal
               && editor.string == "# \(NoteNaming.journalTitle(Date()))\n\n" && editor.selectedRange().location == (editor.string as NSString).length)
         type("First entry"); save()
-        menu("New Note"); presentChooser(); key("J")
-        check("J again the same day reopens that journal", currentURL == journal && editor.string.hasSuffix("First entry"))
+        menu("New Note"); menu("Today\u{2019}s Journal")
+        check("Journal again the same day reopens that journal", currentURL == journal && editor.string.hasSuffix("First entry"))
         editor.selectAll(nil); type("A different first line"); save()
         check("a journal is never renamed by its first line", currentURL == journal && fm.fileExists(atPath: journal.path))
         try? fm.removeItem(at: journal)
         for u in notes { try? fm.removeItem(at: u) }
-        menu("New Note"); presentChooser()
-        check("with no notes the chooser still offers new and journal", chooser != nil)
-        key("2"); check("with no notes 2 does nothing", chooser != nil && recent == nil)
-        key("1"); check("and 1 leaves the blank note ready", chooser == nil && editor.string.isEmpty && window.firstResponder === editor)
+        menu("New Note"); menu("Recent Notes"); menu("Last Note")
+        check("with no notes, Recent Notes and Last Note leave the blank note ready", recent == nil && editor.string.isEmpty && window.firstResponder === editor)
         // Lists: Tab makes a numbered item the first of a deeper level, Shift-Tab brings it back, Return in the middle pushes the rest down.
         menu("New Note"); type("1. a\n2. b\n3. ")
         step { editor.insertTab(nil) }
