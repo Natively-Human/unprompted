@@ -60,7 +60,8 @@ Unprompted also adds a few things of its own:
 ## Using it
 
 - **⌃⌥⇧W** opens Unprompted from anywhere. The app has to be running for the hotkey to work.
-- Notes are plain `.md` files in `~/Documents/Thoughts`. **⌘,** chooses another folder, such as one inside an Obsidian vault.
+- Notes are plain `.md` files in `~/Documents/Unprompted`. **⌘,** chooses another folder, such as one inside an Obsidian vault.
+- A blank note shows the main shortcuts and the notes folder in faded text until you type the first character.
 - **⌘/** lists every shortcut.
 - **⌘=** and **⌘-** change the text size.
 

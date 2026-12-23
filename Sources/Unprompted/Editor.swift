@@ -66,6 +66,29 @@ final class Editor: NSTextView {
         }
     }
 
+    // MARK: Hints on a blank note
+
+    /// Shortcut and what it does, shown faded under the cursor until the first character is typed.
+    var hints: [(keys: String, what: String)] = [] { didSet { needsDisplay = true } }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard string.isEmpty, !hasMarkedText(), !hints.isEmpty, let line = caretLineRect, let container = textContainer else { return }
+        let typing = typingAttributes[.font] as? NSFont ?? .monospacedSystemFont(ofSize: 16, weight: .regular)
+        // Never larger than the default size, so the whole list still fits under the cursor when the text is zoomed in.
+        let font = typing.pointSize > 16 ? (NSFont(descriptor: typing.fontDescriptor, size: 16) ?? typing) : typing
+        let rowHeight = line.height * font.pointSize / typing.pointSize
+        let pad = (hints.map(\.keys.count).max() ?? 0) + 3
+        var y = line.maxY + rowHeight   // one empty line between the cursor and the hints
+        for h in hints {
+            let row = NSMutableAttributedString(string: h.keys.padding(toLength: pad, withPad: " ", startingAt: 0),
+                                                attributes: [.font: font, .foregroundColor: Palette.muted.withAlphaComponent(0.7)])
+            row.append(NSAttributedString(string: h.what, attributes: [.font: font, .foregroundColor: Palette.dim]))
+            row.draw(at: NSPoint(x: line.minX + container.lineFragmentPadding, y: y + (rowHeight - font.ascender + font.descender) / 2))
+            y += rowHeight
+        }
+    }
+
     // MARK: Caret
 
     /// The typing indicator: as tall as the letters and an eighth of the font size wide, so it grows with the text.
@@ -103,6 +126,7 @@ final class Editor: NSTextView {
 
     override func didChangeText() {
         super.didChangeText()
+        if (string as NSString).length <= 1 { needsDisplay = true }   // the hints leave with the first character and return with an empty page
         placeCaret(moved: true)
     }
 

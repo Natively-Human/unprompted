@@ -52,7 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate {
     var notesDir: URL {
         if testRun, let testDir { return testDir }
         if let p = defaults.string(forKey: "notesDir") { return URL(fileURLWithPath: p) }
-        return fm.homeDirectoryForCurrentUser.appendingPathComponent("Documents/Thoughts")
+        return fm.homeDirectoryForCurrentUser.appendingPathComponent("Documents/Unprompted")
     }
 
     // MARK: Launch
@@ -90,6 +90,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate {
         customHotKey = code != kVK_ANSI_W || mods != (controlKey | optionKey | shiftKey)
         hotKeyOK = HotKey.register(keyCode: UInt32(code), modifiers: UInt32(mods)) { [weak self] in self?.summon() }
 
+        refreshHints()
         let args = CommandLine.arguments
         if let i = args.firstIndex(of: "--snapshot"), args.count > i + 2 {
             snapshot(mode: args[i + 1], to: args[i + 2], dark: args.contains("--dark"))
@@ -315,6 +316,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate {
         editor.scrollRangeToVisible(editor.selectedRange())
         dirty = false
         edited = false
+        editor.needsDisplay = true
     }
 
     func load(_ url: URL) {
@@ -385,8 +387,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate {
         if p.runModal() == .OK, let u = p.url { useFolder(u) }
     }
 
+    /// What a blank note shows under the cursor until the first character is typed.
+    func refreshHints() {
+        var h: [(keys: String, what: String)] = []
+        if (hotKeyOK && !customHotKey) || testRun { h.append(("⌃⌥⇧W", "Open Unprompted from anywhere")) }
+        h += [("⌘N", "New note"), ("⌘J", "Today\u{2019}s journal"), ("⌘B  ⌘I", "Bold and italic"), ("⌘1 to ⌘6", "Headings"),
+              ("⌘⇧L  ⌘⇧T", "Bullet list and task"), ("⌘K", "Link"), ("⌘/", "Every shortcut"),
+              ("⌘,", "Change the folder notes are saved in"), ("", (notesDir.path as NSString).abbreviatingWithTildeInPath)]
+        editor.hints = h
+    }
+
     func useFolder(_ url: URL) {
         remember(url.path, "notesDir")
+        refreshHints()
         guard saveFailed else { return }
         // The open note could not be saved where it was: save it into the new folder instead.
         currentURL = nil
@@ -647,6 +660,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate {
         let s = stamp!
         check("hotkey ⌃⌥⇧W registered", hotKeyOK)
         save(); check("blank note writes no file", names().isEmpty)
+        check("a blank note lists the shortcuts and the notes folder", editor.hints.contains { $0.keys == "⌘," } && editor.hints.last?.what == (notesDir.path as NSString).abbreviatingWithTildeInPath)
         type("# Barn door")
         check("typing marks the note unsaved", dirty)
         save(); check("saved as timestamp + first line", names() == ["\(s) Barn door.md"])
