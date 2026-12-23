@@ -37,6 +37,14 @@ public enum NoteNaming {
         return String(fileName[r])
     }
 
+    /// What a list shows for a file: its name without ".md" and without the leading timestamp.
+    public static func title(ofFile name: String) -> String {
+        let stem = (name as NSString).deletingPathExtension
+        guard let s = stampPrefix(of: stem) else { return stem }
+        let rest = stem.dropFirst(s.count).trimmingCharacters(in: .whitespaces)
+        return rest.isEmpty ? "Untitled" : rest
+    }
+
     /// The first line that still has words once Markdown and characters a file name cannot hold are removed.
     /// A leading Obsidian properties block (--- ... ---) and divider lines are passed over.
     public static func title(from text: String) -> String {

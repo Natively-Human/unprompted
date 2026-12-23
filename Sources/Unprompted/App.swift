@@ -168,17 +168,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate {
         return (NoteNaming.title(from: (try? String(contentsOf: url, encoding: .utf8)) ?? ""), url)
     }
 
-    /// Shows "1 resume, 2 new, J journal" over the note.
+    var recent: RecentList?
+
+    /// The most recently changed notes, newest first. One folder read: titles come from the file names, so no note is opened.
+    func recentNotes(_ limit: Int = 10) -> [RecentNote] {
+        let key = URLResourceKey.contentModificationDateKey
+        let all = ((try? fm.contentsOfDirectory(at: notesDir, includingPropertiesForKeys: [key])) ?? [])
+            .filter { $0.pathExtension.lowercased() == "md" }
+            .map { ($0, (try? $0.resourceValues(forKeys: [key]))?.contentModificationDate ?? .distantPast) }
+            .sorted { $0.1 > $1.1 }
+        let f = DateFormatter()
+        return all.prefix(limit).map { url, date in
+            f.dateFormat = Calendar.current.isDateInToday(date) ? "h:mm a" : Calendar.current.isDate(date, equalTo: Date(), toGranularity: .year) ? "MMM d" : "MMM d, yyyy"
+            return RecentNote(url: url, title: NoteNaming.title(ofFile: url.lastPathComponent), when: f.string(from: date))
+        }
+    }
+
+    /// Shows the recent notes over the note; Return opens one and Escape goes back to the chooser.
+    func presentRecent() {
+        let list = recentNotes()
+        dismissChooser()
+        guard let content = window.contentView, !list.isEmpty else { return }
+        let r = RecentList(notes: list, highlighter: highlighter)
+        r.frame = content.bounds
+        r.onOpen = { [weak self] url in self?.load(url) }   // showing the note also removes the list
+        r.onBack = { [weak self] in self?.presentChooser() }
+        content.addSubview(r)
+        recent = r
+        window.makeFirstResponder(r)
+    }
+
+    /// Shows "1 resume, 2 recent, N new, J journal" over the note.
     func presentChooser() {
         dismissChooser()
         guard let content = window.contentView else { return }
         let last = lastNote()
-        let c = Chooser(lastTitle: last?.title, journalDate: String(NoteNaming.journalTitle(Date()).dropFirst(9)), highlighter: highlighter)
+        let c = Chooser(lastTitle: last?.title, hasNotes: !notes.isEmpty, journalDate: String(NoteNaming.journalTitle(Date()).dropFirst(9)), highlighter: highlighter)
         c.frame = content.bounds
         c.onPick = { [weak self] pick in
             guard let self else { return }
             self.dismissChooser()
             switch pick {
+            case .recent: self.presentRecent()
             case .new: self.newNote(nil)
             case .journal: self.openJournal(nil)
             case .resume: if let url = last?.url { self.load(url) }
@@ -209,8 +240,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate {
     }
 
     func dismissChooser() {
-        guard let c = chooser else { return }
+        guard let c: NSView = chooser ?? recent else { return }
         chooser = nil
+        recent = nil
         c.removeFromSuperview()
         window.makeFirstResponder(editor)
     }
@@ -556,7 +588,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate {
             return (m.contains(.control) ? "⌃" : "") + (m.contains(.option) ? "⌥" : "") + (m.contains(.shift) ? "⇧" : "")
                 + (m.contains(.command) ? "⌘" : "") + (names[i.keyEquivalent] ?? i.keyEquivalent.uppercased())
         }
-        var columns: [[(String, String)]] = [[("Anywhere on the Mac", ""), (customHotKey ? "Custom" : "⌃⌥⇧W", hotKeyOK ? "Full screen, others hidden; 1 resume, 2 new, J journal" : "Hotkey is taken by another app"), ("", "")], []]
+        var columns: [[(String, String)]] = [[("Anywhere on the Mac", ""), (customHotKey ? "Custom" : "⌃⌥⇧W", hotKeyOK ? "Full screen, others hidden; 1 resume, 2 recent, N new, J journal" : "Hotkey is taken by another app"), ("", "")], []]
         for top in NSApp.mainMenu?.items ?? [] {
             guard let sub = top.submenu else { continue }
             // Only Unprompted's own ⌘ shortcuts: macOS adds its own rows (Dictation, Emoji, Close All) to these menus.
@@ -626,6 +658,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate {
             window.contentView!.layoutSubtreeIfNeeded()
             editor.centerCaret(animated: false)
             if CommandLine.arguments.contains("--chooser") { presentChooser() }
+            if CommandLine.arguments.contains("--recent") { presentRecent() }
             view = window.contentView!
         }
         view.layoutSubtreeIfNeeded()
@@ -798,9 +831,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate {
         editor.setSelectedRange(NSRange(location: 0, length: 0)); let topOff = offCenter()
         check("the current line stays centered (off by \(emptyOff), \(topOff), \(midOff), \(endOff) pt)", [emptyOff, topOff, midOff, endOff].allSatisfy { $0 <= 1.5 })
         menu("New Note")
-        // The hotkey's chooser: 1 resumes, 2 starts new, and it is skipped when there is nothing to resume.
+        // The hotkey's chooser: 1 resumes, 2 lists recent notes, N starts new.
         func key(_ c: String) {
-            chooser?.keyDown(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+            (recent ?? chooser as NSView?)?.keyDown(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
                 context: nil, characters: c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: 0)!)
         }
         menu("New Note"); type("Open thought"); save()
@@ -808,13 +841,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate {
         check("the chooser covers a note in progress", chooser != nil && chooser!.frame == window.contentView!.bounds)
         key("x"); check("other keys wait for a choice", chooser != nil)
         key("1"); check("1 resumes the note in the window", chooser == nil && editor.string == "Open thought" && window.firstResponder === editor)
-        presentChooser(); key("2")
-        check("2 starts a new note", chooser == nil && editor.string.isEmpty && currentURL == nil)
+        presentChooser(); key("n")
+        check("N starts a new note", chooser == nil && editor.string.isEmpty && currentURL == nil)
         let newest = notesDir.appendingPathComponent("2026-12-24 0800 Newest.md")
         try? "Newest thought".write(to: newest, atomically: true, encoding: .utf8)
         try? fm.setAttributes([.modificationDate: Date().addingTimeInterval(600)], ofItemAtPath: newest.path)   // later than the +90 s file above
         presentChooser(); key("\r")
         check("from a blank window, resume opens the most recently changed note", editor.string == "Newest thought" && currentURL == newest)
+        // Recent notes: 2 lists them newest first; arrows move, Return opens, Escape goes back.
+        let up = "\u{F700}", down = "\u{F701}"
+        menu("New Note"); presentChooser(); key("2")
+        check("2 lists recent notes, newest first", chooser == nil && recent?.notes.first?.url.lastPathComponent == newest.lastPathComponent && recent?.selected == 0)
+        check("the list shows the title without its timestamp", recent?.notes.first?.title == "Newest")
+        key(down); check("Down moves to the next note", recent?.selected == 1)
+        key(up); key(up); check("Up stops at the top", recent?.selected == 0)
+        key("x"); check("other keys leave the list open", recent != nil)
+        key("\u{1B}"); check("Escape goes back to the chooser", recent == nil && chooser != nil)
+        key("2"); key(down)
+        let second = recent?.notes[1].url
+        key("\r")
+        check("Return opens the chosen note", recent == nil && second != nil && currentURL == second && window.firstResponder === editor)
+        // Speed: with 300 notes in the folder, each action and its repaint must take under 100 ms.
+        let bulk = (0..<300).map { notesDir.appendingPathComponent(String(format: "2026-01-01 %04d Speed note %d.md", $0, $0)) }
+        for u in bulk { try? "Speed note with a paragraph of words in it.\n".write(to: u, atomically: false, encoding: .utf8) }
+        func ms(_ f: () -> Void) -> Double {
+            let t = CFAbsoluteTimeGetCurrent(); f(); window.contentView!.layoutSubtreeIfNeeded(); window.contentView!.display()
+            return (CFAbsoluteTimeGetCurrent() - t) * 1000
+        }
+        menu("New Note")
+        let tChooser = ms { presentChooser() }, tList = ms { key("2") }, tMove = ms { key(down) }, tOpen = ms { key("\r") }
+        check(String(format: "each action is under 100 ms with 300 notes (chooser %.1f, list %.1f, arrow %.1f, open %.1f ms)", tChooser, tList, tMove, tOpen),
+              [tChooser, tList, tMove, tOpen].allSatisfy { $0 < 100 } && currentURL != nil)
+        menu("New Note")
+        for u in bulk { try? fm.removeItem(at: u) }
         presentChooser(); menu("New Note")
         check("New Note from the menu also answers the chooser", chooser == nil && editor.string.isEmpty)
         // Journal: one note per day, named by its date, with the date in its first line.
@@ -831,6 +890,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate {
         for u in notes { try? fm.removeItem(at: u) }
         menu("New Note"); presentChooser()
         check("with no notes the chooser still offers new and journal", chooser != nil)
+        key("2"); check("with no notes 2 does nothing", chooser != nil && recent == nil)
         key("1"); check("and 1 leaves the blank note ready", chooser == nil && editor.string.isEmpty && window.firstResponder === editor)
         // Lists: Tab makes a numbered item the first of a deeper level, Shift-Tab brings it back, Return in the middle pushes the rest down.
         menu("New Note"); type("1. a\n2. b\n3. ")
