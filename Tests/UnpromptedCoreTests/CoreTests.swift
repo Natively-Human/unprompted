@@ -98,6 +98,14 @@ func r(_ l: Int, _ n: Int) -> NSRange { NSRange(location: l, length: n) }
     #expect(Markdown.link("see docs", r(4, 4)).select == r(11, 0))
     #expect(apply("https://a.b", Markdown.link("https://a.b", r(0, 11))) == "[](https://a.b)")
     #expect(apply("x", Markdown.link("x", r(0, 1), clipboardURL: "https://a.b")) == "[x](https://a.b)")
+    #expect(Markdown.url(" https://a.b/c?d=1\n") == "https://a.b/c?d=1")
+    #expect(Markdown.url("see https://a.b") == nil && Markdown.url("https://") == nil && Markdown.url("ftp://a.b") == nil && Markdown.url(nil) == nil)
+    let pasted = Markdown.pasteLink("see docs", r(4, 4), clipboard: "https://a.b\n")!
+    #expect(apply("see docs", pasted) == "see [docs](https://a.b)" && pasted.select == r(23, 0))
+    #expect(Markdown.pasteLink("see docs", r(4, 0), clipboard: "https://a.b") == nil)        // nothing selected: plain paste
+    #expect(Markdown.pasteLink("see docs", r(4, 4), clipboard: "just words") == nil)        // not an address: plain paste
+    #expect(Markdown.pasteLink("http://old.io", r(0, 13), clipboard: "https://a.b") == nil)  // an address replaces an address
+    #expect(Markdown.pasteLink("a\nb", r(0, 3), clipboard: "https://a.b") == nil)
     #expect(apply("a b", Markdown.codeBlock("a b", r(2, 1))) == "a \n```\nb\n```")
     #expect(apply("ab", Markdown.divider("ab", r(2, 0))) == "ab\n---\n")
     #expect(Markdown.isListLine("x\n1. y", 4) && !Markdown.isListLine("x\n1. y", 0))

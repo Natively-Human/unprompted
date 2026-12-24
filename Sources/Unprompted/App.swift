@@ -465,9 +465,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate {
             ("Highlight", "h", [.command, .shift], wrap("==")),
             ("Inline Code", "e", .command, wrap("`")),
             ("Link", "k", .command, { t, r in
-                let clip = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines)
-                let url = clip.flatMap { $0.hasPrefix("http") && !$0.contains(" ") && !$0.contains("\n") ? $0 : nil }
-                return Markdown.link(t, r, clipboardURL: url)
+                Markdown.link(t, r, clipboardURL: Markdown.url(NSPasteboard.general.string(forType: .string)))
             }),
             nil,
         ]
@@ -896,6 +894,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate {
         check("Return in the middle of a list renumbers what follows", editor.string == "1. a\n2. \n3. b\n4. ")
         let hung = editor.textStorage!.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
         check("a wrapped list line hangs under its text", abs((hung?.headIndent ?? 0) - highlighter.cell * 3) < 0.5)
+        // Links: a web address pasted over selected words links them, and both kinds of link can be clicked.
+        let board = NSPasteboard.withUniqueName()   // never the real clipboard
+        board.setString("https://example.com/a", forType: .string)
+        editor.pasteboard = board
+        menu("New Note"); type("see docs here")
+        editor.setSelectedRange(NSRange(location: 4, length: 4)); step { editor.paste(nil) }
+        check("pasting an address over selected words links them", editor.string == "see [docs](https://example.com/a) here")
+        func linkAt(_ i: Int) -> String? { (editor.textStorage!.attribute(.link, at: i, effectiveRange: nil) as? URL)?.absoluteString }
+        check("the linked words open the address when clicked", linkAt(5) == "https://example.com/a" && linkAt(0) == nil && linkAt(3) == nil)
+        undo.undo(); check("one undo takes the link back off", editor.string == "see docs here")
+        menu("New Note"); type("go to https://example.com/b now")
+        check("a bare address can be clicked", linkAt(8) == "https://example.com/b" && linkAt(0) == nil && linkAt(27) == nil)
+        editor.pasteboard = .general
         menu("New Note")
         let sizeBefore = highlighter.size
         menu("Bigger Text"); check("text size changes", highlighter.size == sizeBefore + 1)

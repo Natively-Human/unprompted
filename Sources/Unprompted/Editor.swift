@@ -27,6 +27,7 @@ final class Editor: NSTextView {
         tv.drawsBackground = false
         tv.insertionPointColor = .clear   // the system caret is a hairline as tall as the whole line; Unprompted draws its own (see Caret)
         tv.addSubview(tv.caret)
+        tv.linkTextAttributes = [.cursor: NSCursor.pointingHand]   // the highlighter colors and underlines links
         tv.selectedTextAttributes = [.backgroundColor: Palette.accent.withAlphaComponent(0.22)]
         // Markdown is typed literally: no curly quotes, dash swaps or autocorrect, and no red squiggles by default.
         tv.isAutomaticQuoteSubstitutionEnabled = false
@@ -222,6 +223,13 @@ final class Editor: NSTextView {
     func run(_ f: (String, NSRange) -> Edit?) {
         if let e = f(string, selectedRange()) { apply(e) }
         if let e = Markdown.renumber(string, selectedRange()) { apply(e) }
+    }
+
+    var pasteboard = NSPasteboard.general
+
+    /// Pasting a web address over selected words links those words; any other paste is the plain one.
+    override func paste(_ sender: Any?) {
+        if let e = Markdown.pasteLink(string, selectedRange(), clipboard: pasteboard.string(forType: .string)) { apply(e) } else { super.paste(sender) }
     }
 
     /// Typing ' or " over a selection wraps it in that character and keeps the words selected, as a code editor does.

@@ -132,10 +132,17 @@ final class Highlighter: NSObject, NSTextStorageDelegate {
             st.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: m.range(at: 1))
         }
         each(Self.rule) { m in color(Palette.dim, m.range) }
-        each(Self.url) { m in color(Palette.accent, m.range) }
+        // Links can be clicked: a bare address opens itself, and the words of [words](address) open that address.
+        func clickable(_ r: NSRange, _ address: String) {
+            guard let u = URL(string: address), u.scheme != nil else { return }
+            st.addAttributes([.link: u, .underlineStyle: NSUnderlineStyle.single.rawValue, .underlineColor: Palette.accent.withAlphaComponent(0.45)], range: r)
+        }
+        each(Self.url) { m in color(Palette.accent, m.range); clickable(m.range, ns.substring(with: m.range)) }
         each(Self.link) { m in
+            for k in [NSAttributedString.Key.link, .underlineStyle, .underlineColor] { st.removeAttribute(k, range: m.range) }
             color(Palette.dim, m.range)
             color(Palette.accent, m.range(at: 2))
+            clickable(m.range(at: 2), ns.substring(with: m.range(at: 4)))
         }
         each(Self.wiki) { m in
             color(Palette.accent, m.range(at: 2))

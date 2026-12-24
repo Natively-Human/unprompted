@@ -74,6 +74,22 @@ public enum Markdown {
         return Edit(range: sel, text: marker + s + marker, select: NSRange(location: sel.location + m, length: sel.length))
     }
 
+    /// The web address in `s` when that is all it holds (http or https, no spaces), else nil.
+    public static func url(_ s: String?) -> String? {
+        guard let t = s?.trimmingCharacters(in: .whitespacesAndNewlines), t.hasPrefix("http://") || t.hasPrefix("https://"),
+              t.count > 8, t.rangeOfCharacter(from: .whitespacesAndNewlines) == nil else { return nil }
+        return t
+    }
+
+    /// Pasting a web address over selected words links those words: "[words](address)". Returns nil when a plain
+    /// paste is right: nothing selected, the selection is itself an address, or it runs over more than one line.
+    public static func pasteLink(_ text: String, _ sel: NSRange, clipboard: String?) -> Edit? {
+        guard sel.length > 0, let address = url(clipboard) else { return nil }
+        let s = (text as NSString).substring(with: sel)
+        if url(s) != nil || s.contains("\n") { return nil }
+        return link(text, sel, clipboardURL: address)
+    }
+
     public static func link(_ text: String, _ sel: NSRange, clipboardURL: String? = nil) -> Edit {
         let s = (text as NSString).substring(with: sel)
         if s.hasPrefix("http://") || s.hasPrefix("https://") {
