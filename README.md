@@ -67,6 +67,16 @@ Unprompted also adds a few things of its own:
 
 The hotkey can be changed with `defaults write com.nativelyhuman.unprompted hotKeyCode -int <keycode>` and `hotKeyModifiers -int <carbon mask>`.
 
+## Updates
+
+An installed copy keeps itself current. Once an hour it reads the latest release here on GitHub, and when there is a later build it downloads it, checks its SHA-256, its Developer ID signature and Apple's notarization, and swaps itself while it sits in the background with nothing unsaved, so an update never interrupts writing. It only does this for a copy in an Applications folder. To turn it off:
+
+```sh
+defaults write com.nativelyhuman.unprompted autoUpdate -bool false
+```
+
+Every push to `main` is published as a release by `scripts/release.sh` (tests, build, signature, notarization), which the `scripts/hooks/pre-push` hook runs after the push lands (`git config core.hooksPath scripts/hooks`).
+
 ## Build
 
 Building needs the Swift toolchain that comes with Xcode or the Command Line Tools.
@@ -76,6 +86,7 @@ Building needs the Swift toolchain that comes with Xcode or the Command Line Too
 ./build.sh install    # also copies it to /Applications
 swift test            # naming and Markdown-editing logic
 build/Unprompted.app/Contents/MacOS/Unprompted -notesDir /tmp/scratch --snapshot selftest x   # drives the real app, no window
+build/Unprompted.app/Contents/MacOS/Unprompted --snapshot update x   # runs the updater on this copy against the live release
 ```
 
 ## License

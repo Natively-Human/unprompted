@@ -131,3 +131,23 @@ func r(_ l: Int, _ n: Int) -> NSRange { NSRange(location: l, length: n) }
     #expect(Markdown.renumber("plain", r(0, 0)) == nil)
     #expect(Markdown.columns("\t") == 4 && Markdown.columns("  \t") == 4 && Markdown.columns("\t  ") == 6)
 }
+
+@Test func updateManifestAcceptsOnlyThisAppsOwnReleases() {
+    func m(_ json: String) -> UpdateManifest? { UpdateManifest.parse(Data(json.utf8)) }
+    let sha = String(repeating: "ab", count: 32)
+    let good = m(#"{"build": 12, "version": "0.1.12", "url": "https://github.com/Natively-Human/unprompted/releases/download/v0.1.12/Unprompted.zip", "sha256": "\#(sha.uppercased())"}"#)
+    #expect(good?.build == 12)
+    #expect(good?.sha256 == sha)
+    #expect(good?.isNewer(thanBuild: "11") == true)
+    #expect(UpdateManifest(build: 1798073291, version: "2026.12.24.0108", url: good!.url, sha256: sha).isNewer(thanBuild: "1798069000"))
+    #expect(good?.isNewer(thanBuild: "12") == false)
+    #expect(good?.isNewer(thanBuild: "13") == false)
+    #expect(good?.isNewer(thanBuild: nil) == false)
+    #expect(good?.isNewer(thanBuild: "dev") == false)
+    #expect(m(#"{"build": 12, "version": "0.1.12", "url": "https://evil.example/Unprompted.zip", "sha256": "\#(sha)"}"#) == nil)
+    #expect(m(#"{"build": 12, "version": "0.1.12", "url": "https://github.com/Natively-Human/unprompted/releases/download/../../../other/x.zip", "sha256": "\#(sha)"}"#) == nil)
+    #expect(m(#"{"build": 12, "version": "0.1.12", "url": "http://github.com/Natively-Human/unprompted/releases/download/v1/Unprompted.zip", "sha256": "\#(sha)"}"#) == nil)
+    #expect(m(#"{"build": 0, "version": "0.1.0", "url": "https://github.com/Natively-Human/unprompted/releases/download/v1/Unprompted.zip", "sha256": "\#(sha)"}"#) == nil)
+    #expect(m(#"{"build": 12, "version": "0.1.12", "url": "https://github.com/Natively-Human/unprompted/releases/download/v1/Unprompted.zip", "sha256": "short"}"#) == nil)
+    #expect(m("not json") == nil)
+}

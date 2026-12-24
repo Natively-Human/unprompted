@@ -18,6 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate {
     var saveTimer: Timer?
     var saveFailed = false
     var hotKeyOK = false
+    let updater = Updater()
     var customHotKey = false
     /// True once the note was typed in since it was opened; only then may its file be renamed.
     var edited = false
@@ -93,14 +94,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate {
         refreshHints()
         let args = CommandLine.arguments
         if let i = args.firstIndex(of: "--snapshot"), args.count > i + 2 {
+            if args[i + 1] == "update" {   // the updater against the live release, on this copy: prints the outcome and quits
+                updater.mayInstall = { true }
+                updater.report = { print("UPDATE: \($0)"); exit($0 == "updated" ? 0 : 1) }
+                updater.check()
+                return
+            }
             snapshot(mode: args[i + 1], to: args[i + 2], dark: args.contains("--dark"))
             exit(0)
         }
 
         window.setFrameAutosaveName("main")
-        window.makeKeyAndOrderFront(nil)
         window.makeFirstResponder(editor)
-        NSApp.activate(ignoringOtherApps: true)
+        // Restarted by its own update: stays in the background, as it was, until the hotkey or the Dock brings it forward.
+        if !args.contains("--updated") {
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        updater.mayInstall = { [unowned self] in
+            guard !NSApp.isActive, NSApp.modalWindow == nil else { return false }
+            save()
+            return !dirty
+        }
+        updater.start()
         if !hotKeyOK {
             tell("The global hotkey is taken by another app.",
                  "⌃⌥⇧W did not register, so it will not open Unprompted. Free it in the other app (BetterTouchTool, for example) and reopen Unprompted.")
@@ -120,6 +136,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate {
     }
 
     func applicationWillResignActive(_ note: Notification) { save() }
+    func applicationDidResignActive(_ note: Notification) { updater.installIfIdle() }   // an update that was waiting for the writing to stop
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         saveFailed = false   // show the reason again
         save()

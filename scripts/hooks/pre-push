@@ -1,0 +1,20 @@
+#!/bin/sh
+# After a push that moves main on origin, publish that commit as a release (scripts/release.sh), in the
+# background so the push is never held up. Turn it on once per clone: git config core.hooksPath scripts/hooks
+[ "$1" = origin ] || exit 0
+SHA=""
+while read -r _local sha ref _remote; do [ "$ref" = refs/heads/main ] && SHA="$sha"; done
+[ -n "$SHA" ] && [ "$SHA" != 0000000000000000000000000000000000000000 ] || exit 0
+ROOT="$(git rev-parse --show-toplevel)"
+mkdir -p "$ROOT/build"
+(
+  # wait for the push itself to land, then release exactly that commit from a clean copy
+  i=0; until [ "$(git ls-remote origin refs/heads/main | cut -f1)" = "$SHA" ]; do i=$((i + 1)); [ $i -gt 60 ] && exit 0; sleep 5; done
+  WORK="$ROOT/build/release-tree"
+  git -C "$ROOT" worktree remove --force "$WORK" >/dev/null 2>&1; rm -rf "$WORK"
+  git -C "$ROOT" worktree add --detach "$WORK" "$SHA" >/dev/null 2>&1 || exit 1
+  if sh "$WORK/scripts/release.sh"; then MSG="Published $(git -C "$ROOT" log -1 --format=%s "$SHA")"; else MSG="Release FAILED; see build/release.log"; fi
+  git -C "$ROOT" worktree remove --force "$WORK" >/dev/null 2>&1
+  osascript -e "display notification \"$(printf %s "$MSG" | tr -d '"\\')\" with title \"Unprompted release\"" >/dev/null 2>&1
+) >> "$ROOT/build/release.log" 2>&1 </dev/null &
+exit 0
