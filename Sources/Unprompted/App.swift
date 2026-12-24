@@ -259,7 +259,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate {
 
     /// Moving the cursor off a changed first line renames the file right then, without waiting for more typing.
     func textViewDidChangeSelection(_ note: Notification) {
+        highlighter.selectionChanged(editor.selectedRange(), in: editor.textStorage!)
         if edited, saveTimer?.isValid != true, titleSettled { save() }
+    }
+
+    /// The file a "[[note]]" link names: looked for beside the open note, then in the notes folder, with ".md" added if it has no extension.
+    func noteFile(_ name: String) -> URL? {
+        let file = (name as NSString).pathExtension.isEmpty ? name + ".md" : name
+        let folders = [currentURL?.deletingLastPathComponent(), notesDir].compactMap { $0 }
+        return folders.map { $0.appendingPathComponent(file) }.first { fm.fileExists(atPath: $0.path) }
+    }
+
+    /// A click on "[[note]]" opens that note here; any other link goes to its own app.
+    func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
+        guard let u = link as? URL, u.scheme == Highlighter.noteScheme else { return false }
+        if let file = noteFile(String(u.path.dropFirst())) { load(file) } else { NSSound.beep() }
+        return true
     }
 
     func unique(_ url: URL) -> URL {
@@ -903,7 +918,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate {
         check("pasting an address over selected words links them", editor.string == "see [docs](https://example.com/a) here")
         func linkAt(_ i: Int) -> String? { (editor.textStorage!.attribute(.link, at: i, effectiveRange: nil) as? URL)?.absoluteString }
         check("the linked words open the address when clicked", linkAt(5) == "https://example.com/a" && linkAt(0) == nil && linkAt(3) == nil)
+        func hidden(_ i: Int) -> Bool { ((editor.textStorage!.attribute(.font, at: i, effectiveRange: nil) as? NSFont)?.pointSize ?? 99) < 1 }
+        check("with the cursor on the link its address shows", !hidden(4) && !hidden(9) && !hidden(20))
+        editor.setSelectedRange(NSRange(location: 0, length: 0))
+        check("with the cursor elsewhere only the linked words show", hidden(4) && !hidden(5) && !hidden(8) && hidden(9) && hidden(20) && hidden(32) && !hidden(33) && linkAt(5) == "https://example.com/a")
+        editor.setSelectedRange(NSRange(location: 6, length: 0)); check("moving onto the link shows it whole again", !hidden(4) && !hidden(20))
+        editor.setSelectedRange(NSRange(location: 33, length: 0))
         undo.undo(); check("one undo takes the link back off", editor.string == "see docs here")
+        // "[[note]]" links show the note's name and open that note.
+        menu("New Note"); type("Linked target"); save()
+        let target = currentURL!
+        menu("New Note"); type("see [[sub/\(target.deletingPathExtension().lastPathComponent)]] and [[a|shown]] x")
+        let open2 = (editor.string as NSString).range(of: "[[")
+        check("a note link shows only the note's name", hidden(open2.location) && hidden(open2.location + 2) && hidden(open2.location + 5) && !hidden(open2.location + 6))
+        let alias = (editor.string as NSString).range(of: "shown")
+        check("a note link with its own words shows those words", hidden(alias.location - 1) && hidden(alias.location - 2) && !hidden(alias.location) && hidden(alias.location + 5))
+        check("a note link finds its file", noteFile(target.deletingPathExtension().lastPathComponent)?.lastPathComponent == target.lastPathComponent && noteFile("no such note") == nil)
+        let noteLink = editor.textStorage!.attribute(.link, at: alias.location, effectiveRange: nil) as? URL
+        check("clicking a note link opens that note", noteLink?.path == "/a" && textView(editor, clickedOnLink: URL(string: "unprompted-note:///" + target.deletingPathExtension().lastPathComponent.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)!)!, at: 0) && currentURL?.lastPathComponent == target.lastPathComponent)
         menu("New Note"); type("go to https://example.com/b now")
         check("a bare address can be clicked", linkAt(8) == "https://example.com/b" && linkAt(0) == nil && linkAt(27) == nil)
         editor.pasteboard = .general

@@ -56,6 +56,7 @@ Unprompted also adds a few things of its own:
 - In lists, wrapped lines hang under their text, Tab indents one full step and numbers renumber themselves.
 - Typing `'` or `"` over a selection wraps it in that character.
 - Pasting a web address over selected words links them as `[words](address)`, and every link in a note opens with a click.
+- A link shows only its words until the cursor is on it, and a `[[note]]` link opens that note.
 - The typing indicator is drawn by the app, so it grows with the text size.
 
 ## Using it

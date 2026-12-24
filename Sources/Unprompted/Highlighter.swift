@@ -44,6 +44,9 @@ final class Highlighter: NSObject, NSTextStorageDelegate {
     /// Width of the writing column: 72 characters of the current font.
     var columnWidth: CGFloat { cell * 72 }
 
+    /// The scheme of the link a "[[note]]" carries; the app opens that note itself.
+    static let noteScheme = "unprompted-note"
+
     private static func rx(_ p: String) -> NSRegularExpression { try! NSRegularExpression(pattern: p, options: [.anchorsMatchLines]) }
     private static let fence = rx(#"^```[^\n]*\n[\s\S]*?^```[ \t]*$"#)
     private static let inlineCode = rx(#"`[^`\n]+`"#)
@@ -60,6 +63,20 @@ final class Highlighter: NSObject, NSTextStorageDelegate {
     private static let doneTask = rx(#"^[ \t]*[-*+][ \t]+\[[xX]\][ \t]+(.*)$"#)
     private static let rule = rx(#"^(?:-{3,}|\*{3,}|_{3,})[ \t]*$"#)
 
+    /// A link shows only its words: "[words](address)" reads as the underlined words, and "[[folder/note]]" as the note's name.
+    /// The whole markup comes back while the selection is on the link, so it can still be edited.
+    var selection = NSRange(location: 0, length: 0)
+    private var links: [NSRange] = []      // every link that folds, as of the last highlight
+    private var unfolded: [NSRange] = []   // the ones the selection was on
+    private func touches(_ r: NSRange) -> Bool { selection.location <= NSMaxRange(r) && NSMaxRange(selection) >= r.location }
+
+    /// Call when the selection moves: restyles only if that folds or unfolds a link.
+    func selectionChanged(_ sel: NSRange, in st: NSTextStorage) {
+        selection = sel
+        guard links.filter(touches) != unfolded else { return }
+        st.beginEditing(); highlight(st); st.endEditing()
+    }
+
     func textStorage(_ storage: NSTextStorage, didProcessEditing mask: NSTextStorageEditActions, range: NSRange, changeInLength: Int) {
         if mask.contains(.editedCharacters) { highlight(storage) }
     }
@@ -70,6 +87,18 @@ final class Highlighter: NSObject, NSTextStorageDelegate {
         let full = NSRange(location: 0, length: st.length)
         st.setAttributes(base, range: full)
         var code: [NSRange] = []
+        links = []; unfolded = []
+        /// Registers a link; returns true when its markup should be hidden (the selection is elsewhere).
+        func folds(_ r: NSRange) -> Bool {
+            links.append(r)
+            if touches(r) { unfolded.append(r); return false }
+            return true
+        }
+        func hide(_ r: NSRange) {
+            guard r.length > 0 else { return }
+            for k in [NSAttributedString.Key.link, .underlineStyle, .underlineColor] { st.removeAttribute(k, range: r) }
+            st.addAttributes([.font: font(size: 0.01), .foregroundColor: NSColor.clear], range: r)
+        }
         func free(_ r: NSRange) -> Bool { !code.contains { NSIntersectionRange($0, r).length > 0 } }
         func each(_ rx: NSRegularExpression, _ body: (NSTextCheckingResult) -> Void) {
             rx.enumerateMatches(in: s, range: full) { m, _, _ in if let m, free(m.range) { body(m) } }
@@ -143,10 +172,25 @@ final class Highlighter: NSObject, NSTextStorageDelegate {
             color(Palette.dim, m.range)
             color(Palette.accent, m.range(at: 2))
             clickable(m.range(at: 2), ns.substring(with: m.range(at: 4)))
+            // Folded only once it has an address; an image "![alt](file)" always shows whole.
+            if m.range(at: 4).length > 0, m.range(at: 1).length == 1, folds(m.range) {
+                hide(m.range(at: 1)); hide(NSRange(location: m.range(at: 3).location, length: NSMaxRange(m.range) - m.range(at: 3).location))
+            }
         }
         each(Self.wiki) { m in
-            color(Palette.accent, m.range(at: 2))
+            let inner = m.range(at: 2), target = ns.substring(with: inner)
+            color(Palette.accent, inner)
             color(Palette.dim, m.range(at: 1)); color(Palette.dim, m.range(at: 3))
+            // "[[folder/note|shown]]": the words after "|" if there are any, else the note's name without its folder.
+            let name = (target.components(separatedBy: "|").first ?? target).components(separatedBy: "#").first ?? target
+            var note = URLComponents(); note.scheme = Self.noteScheme; note.host = ""; note.path = "/" + name
+            if let u = note.url, !name.isEmpty {
+                st.addAttributes([.link: u, .underlineStyle: NSUnderlineStyle.single.rawValue, .underlineColor: Palette.accent.withAlphaComponent(0.45)], range: inner)
+            }
+            guard folds(m.range) else { return }
+            let bar = (target as NSString).range(of: "|"), slash = (target as NSString).range(of: "/", options: .backwards)
+            let cut = bar.location != NSNotFound && bar.location + 1 < inner.length ? bar.location + 1 : slash.location != NSNotFound && bar.location == NSNotFound && slash.location + 1 < inner.length ? slash.location + 1 : 0
+            hide(m.range(at: 1)); hide(m.range(at: 3)); hide(NSRange(location: inner.location, length: cut))
         }
         each(Self.bold) { m in trait(bold: true, m.range); ends(m.range, 2) }
         each(Self.italic) { m in trait(italic: true, m.range); ends(m.range, 1) }
