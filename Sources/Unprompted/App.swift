@@ -183,7 +183,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate {
 
     var recent: RecentList?
 
-    /// The most recently changed notes, newest first. One folder read: titles come from the file names, so no note is opened.
+    /// The most recently changed notes, newest first. One folder read: a note Unprompted named takes its title from the file name; only other files are read, for their first line.
     func recentNotes(_ limit: Int = 10) -> [RecentNote] {
         let key = URLResourceKey.contentModificationDateKey
         let all = ((try? fm.contentsOfDirectory(at: notesDir, includingPropertiesForKeys: [key])) ?? [])
@@ -193,7 +193,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextViewDelegate {
         let f = DateFormatter()
         return all.prefix(limit).map { url, date in
             f.dateFormat = Calendar.current.isDateInToday(date) ? "h:mm a" : Calendar.current.isDate(date, equalTo: Date(), toGranularity: .year) ? "MMM d" : "MMM d, yyyy"
-            return RecentNote(url: url, title: NoteNaming.title(ofFile: url.lastPathComponent), when: f.string(from: date))
+            return RecentNote(url: url, title: NoteNaming.listTitle(of: url), when: f.string(from: date))
         }
     }
 

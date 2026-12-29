@@ -45,6 +45,19 @@ public enum NoteNaming {
         return rest.isEmpty ? "Untitled" : rest
     }
 
+    /// What the recent list shows for a note. A file Unprompted named shows its name without the timestamp, with no read;
+    /// so does a journal. Any other file is never renamed, so its name falls behind a changed first line:
+    /// the list shows that first line, read from the top of the file, and the file name only when there is none.
+    public static func listTitle(of url: URL) -> String {
+        let name = url.lastPathComponent
+        let byName = title(ofFile: name)
+        if stampPrefix(of: name) != nil || name.range(of: #"^\d{4}-\d{2}-\d{2} Journal\.md$"#, options: .regularExpression) != nil { return byName }
+        guard let file = try? FileHandle(forReadingFrom: url) else { return byName }
+        defer { try? file.close() }
+        let t = title(from: String(decoding: (try? file.read(upToCount: 4096)) ?? Data(), as: UTF8.self))
+        return t.isEmpty ? byName : t
+    }
+
     /// The first line that still has words once Markdown and characters a file name cannot hold are removed.
     /// A leading Obsidian properties block (--- ... ---) and divider lines are passed over.
     public static func title(from text: String) -> String {

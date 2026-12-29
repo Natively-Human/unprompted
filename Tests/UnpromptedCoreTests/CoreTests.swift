@@ -159,3 +159,25 @@ func r(_ l: Int, _ n: Int) -> NSRange { NSRange(location: l, length: n) }
     #expect(m(#"{"build": 12, "version": "0.1.12", "url": "https://github.com/Natively-Human/unprompted/releases/download/v1/Unprompted.zip", "sha256": "short"}"#) == nil)
     #expect(m("not json") == nil)
 }
+
+@Test func recentListShowsTheFirstLineOfAFileItNeverRenames() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("unprompted-test-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    func file(_ name: String, _ text: String) throws -> URL {
+        let url = dir.appendingPathComponent(name)
+        try text.write(to: url, atomically: true, encoding: .utf8)
+        return url
+    }
+    // A file without Unprompted's timestamp keeps its name, so the list follows its first line.
+    let kept = try file("2026-12-29 Things to think through.md", "---\ncssclasses:\n  - full-width\n---\n\n# Things to think through\nbody")
+    #expect(NoteNaming.listTitle(of: kept) == "Things to think through")
+    _ = try file(kept.lastPathComponent, "# Meeting with a client\n\nbody")
+    #expect(NoteNaming.listTitle(of: kept) == "Meeting with a client")
+    _ = try file(kept.lastPathComponent, "\n")
+    #expect(NoteNaming.listTitle(of: kept) == "2026-12-29 Things to think through")
+    // A file Unprompted named, and a journal, show their file name.
+    #expect(NoteNaming.listTitle(of: try file("2026-12-23 1432 Pricing idea.md", "# Not yet renamed")) == "Pricing idea")
+    #expect(NoteNaming.listTitle(of: try file("2026-12-23 Journal.md", "# Journal: Wednesday, December 23rd, 2026\n")) == "2026-12-23 Journal")
+    #expect(NoteNaming.listTitle(of: dir.appendingPathComponent("Gone.md")) == "Gone")
+}
